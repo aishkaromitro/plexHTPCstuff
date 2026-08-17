@@ -1,171 +1,23 @@
-// ============================================================================
-// SUPPORTED COMMANDS
-// ----------------------------------------------------------------------------
-// Verbatim from /Applications/Plex HTPC.app/Contents/Resources/inputmaps.md
-// (the local copy of the Plex HTPC input map docs, shipped with the build).
-// Keyboard literals such as `A` are also accepted. The set of commands is:
-//
-//   back, cycle_aspect_ratio, cycle_audio, cycle_audio_back, cycle_subtitles,
-//   cycle_subtitles_back, debug, decrease_audio_delay, decrease_subtitles_delay,
-//   decrease_volume, down, enter, exit, home, increase_audio_delay,
-//   increase_subtitles_delay, increase_volume, info, left, menu, next_pivot_tab,
-//   page_down, page_up, pause, play, play_pause, poweroff, previous_pivot_tab,
-//   reboot, right, search, seek_backward, seek_forward, skip_next,
-//   skip_previous, step_backward, step_forward, stop, suspend,
-//   toggle_fullscreen, toggle_subtitles, toggle_watched, up
-//
-// Two of them take an argument:
-//   jump+{letter}   jump to that letter or number in an alphabetical list
-//   mpv:{command}   raw mpv command, e.g. "mpv:set sub-scale 2"
-//
-// The ones whose meaning isn't obvious from the name:
-//   debug                          display the debug information overlay
-//   seek_backward / seek_forward   10s
-//   step_backward / step_forward   previous/next chapter, or 10min if the
-//                                  file has no chapters
-//   skip_previous                  previous item in the play queue, or the
-//                                  start of the current one if >10s into it
-//   skip_next                      next item in the play queue
-//
-// ============================================================================
-// BINDING A BUTTON TO A LUA SCRIPT
-// ----------------------------------------------------------------------------
-// mpv:{command} accepts any raw mpv command, and that includes script-message,
-// which is how a button reaches a Lua script:
-//
-//     "KEY_BUTTON_11": "mpv:script-message subReset"
-//
-// Scripts live in ~/Library/Application Support/Plex HTPC/scripts on macOS,
-// %LOCALAPPDATA%\Plex HTPC\scripts on Windows, and are loaded at startup.
-//
-// The word after script-message is the registered MESSAGE name, which is not
-// necessarily the Lua function name. A script picks one up either way:
-//
-//     mp.register_script_message("subReset", subReset)      explicit
-//     mp.add_forced_key_binding("r", "subReset", subReset)  2nd arg is the name
-//
-// The second form works because mpv's add_key_binding/add_forced_key_binding
-// call register_script_message with that name internally (see add_binding in
-// mpv's player/lua/defaults.lua). So a script written only for keyboard
-// bindings is already reachable from an inputmap, under its binding names.
-//
-// These fire into the player, so they only do anything while mpv is actually
-// playing something. For Plex's own handlers use script-message-to main
-// instead - plex-toggle-fullscreen, plex-ui-action, plex-ui-show; see
-// Resources/scripts/scripting.md.
-//
-// ============================================================================
-// VALUE FORMS
-// ----------------------------------------------------------------------------
-//   "KEY_X": "A"                         single command
-//   "KEY_X": ["A", "B"]                  multiple commands - the app applies
-//                                        whichever fits the current context
-//                                        (e.g. player action vs browse action)
-//   "KEY_X": ""                          explicitly bound to nothing
-//   "KEY_X": { "short": A, "long": B}    see below
-//
-// ============================================================================
-// WHEN ACTIONS FIRE: PRESS vs RELEASE, SHORT AND LONG
-// ----------------------------------------------------------------------------
-// Not covered by inputmaps.md. The following is read from the open-source
-// plex-media-player implementation this app descends from
-// (src/input/InputComponent.cpp, InputComponent::remapInput). Plex HTPC
-// itself is closed-source, but its log output matches this code exactly.
-//
-// What decides press vs release is ONLY whether the binding has a "long":
-//
-//   Binding form                        Fires on   Autorepeats while held
-//   ----------------------------------  ---------  ----------------------
-//   "enter"  or  ["a", "b"]             press      yes
-//   { "short": X, "long": Y }           release    no
-//   { "short": X }  with no "long"      NEVER - silently does nothing
-//   { "short": X, "long": "" }          NEVER - silently does nothing
-//   { "short": X, "long": X }           release, but fires TWICE per press
-//
-// The last three rows are measured behaviour of this build, not guesses.
-// For the two "NEVER" rows the key is still matched (the log prints no
-// "No match for:" line) yet no action is emitted, on press or release.
-//
-// So the object form is only reliable as the built-in maps use it: two
-// DIFFERENT, non-empty commands, e.g. { "short": "enter", "long": "menu" }.
-// There is no known way to get a single-fire, non-autorepeating key out of
-// it - use a plain string and accept autorepeat instead.
-//
-// This all contradicts the plex-media-player source quoted below, where a
-// short-only object takes the immediate path. HTPC differs - trust the log
-// over that source here.
-//
-// Autorepeat, where it applies, is a first repeat after 650ms and then one
-// every 60ms (INITAL_AUTOREPEAT_MSEC, AUTOREPEAT_MSEC).
-//
-// The release case is the only one that costs latency: the app cannot know
-// the hold duration until you let go, so it defers. LONG_HOLD_MSEC is 500 -
-// held under 500ms runs "short", 500ms or more runs "long".
-//
-// So: to move an action from release to press, delete its "long" entry.
-// Adding a "long" is what pushes a binding onto the release event. The
-// decisive code, from InputComponent::remapInput:
-//
-//     if (map.contains("long"))
-//     {
-//       m_longHoldTimer.start();            // defer to the key-up event
-//       m_currentLongPressAction = map;
-//     }
-//     else if (map.contains("short"))
-//     {
-//       queuedActions.append(map.value("short").toString());   // fires now
-//     }
-//
-// A "short" with no "long" takes the immediate path, but unlike a plain
-// string it is never added to m_autoRepeatActions - hence press-triggered
-// but repeat-free, which is what you want for enter/back.
-//
-// In the log, press-triggered bindings print "Emit input action:" on the
-// ":0" (press) event, while deferred ones print "Emit input action
-// (short):" or "(long):" on the ":1" (release) event.
-//
-// ============================================================================
-// This map was derived from observed log output for this specific controller;
-// see controller-key-mapping.txt for the button-by-button evidence.
-// ============================================================================
-
 {
-  // Deliberately reuses the name of the built-in dualshock4.json instead of
-  // being called "DualSense". Overriding is keyed on "name", not on the
-  // filename: a map in this folder replaces an already-loaded one only when
-  // the names match. The built-in matches ".*Wireless Controller", which
-  // catches "DualSense Wireless Controller" as well, so with any other name
-  // both maps load and both apply to this controller. See inputmaps.md.
-  // Note this also means a real DualShock 4 would now get this map.
+  // Named to override Plex default dualshock4.json
   "name": "PlayStation DualShock 4",
-  // Name as reported by SDL in the Plex HTPC log:
-  // "JoyStick #0 is DualSense Wireless Controller with 14 buttons and 6 axes"
   "idmatcher": "DualSense Wireless Controller",
   "mapping": {
-    // Directional pad - reports as a hat, not as buttons
+    // Dpad
     "KEY_HAT_UP": "up",
     "KEY_HAT_DOWN": "down",
     "KEY_HAT_LEFT": "left",
     "KEY_HAT_RIGHT": "right",
 
-    // Square button - not an action, a raw key. There is no backspace command
-    // in the action set, but the web client turns any name it does not
-    // recognise into a real DOM KeyboardEvent with that name as .key:
-    //     _getKeyEvent(e) { return ne[e] ? ne[e] : new KeyboardEvent("keydown", {key: e, ...}) }
-    // so "Backspace" arrives at a focused text field as a backspace press.
-    // This is the same path that makes bare letters work for text entry.
-    // The spelling must match the DOM key name exactly, capital B included.
-    // Was "cycle_subtitles" before this.
+    // Square button
+    // Plex web client turns any name it does not recognise into a 
+    // DOM KeyboardEvent. This not an Action, but a keypress
     "KEY_BUTTON_0": "Backspace",
 
-    // Cross button - plain string, fires on press.
-    // Three object forms were tried here first and all misbehaved on this
-    // build: short-only was ignored, { "short": X, "long": "" } was ignored,
-    // and { "short": X, "long": X } fired the action twice per press.
-    // Plain strings autorepeat while held, which is the tradeoff accepted.
+    // Cross button
     "KEY_BUTTON_1": "enter",
 
-    // Circle button - plain string for the same reasons. See Cross above.
+    // Circle button
     "KEY_BUTTON_2": "back",
 
     // Triangle button
@@ -177,39 +29,21 @@
     // R1 button
     "KEY_BUTTON_5": ["seek_forward", "next_pivot_tab"],
 
-    // L2 button - the digital half of the trigger.
-    // WARNING: pulling L2 fires this button AND the KEY_AXIS_3 axis below,
-    // from the single physical pull. Both bindings run. If you bind the
-    // axis, blank this button or you will get two actions per pull.
+    // L2 button - L2 also has an analog portion (below)
     "KEY_BUTTON_6": ["page_up", "step_backward"],
 
-    // R2 button - the digital half of the trigger.
-    // WARNING: same double-fire as L2, paired with KEY_AXIS_4 below.
+    // R2 button - R2 also has an analog portion (below)
     "KEY_BUTTON_7": ["page_down", "step_forward"],
 
-    // Create/Share button
-    "KEY_BUTTON_8": ["info", "debug"],
+    // L2 (axis) - analog, left unbound to prevent double fire
+    "KEY_AXIS_3_UP": "",
+    "KEY_AXIS_3_DOWN": "",
 
-    // Options button
-    "KEY_BUTTON_9": "play_pause",
+    // R2 (axis) - analog, left unbound to prevent double fire
+    "KEY_AXIS_4_UP": "",
+    "KEY_AXIS_4_DOWN": "",
 
-    // L3 button - toggles stretching of bitmap subtitles (DVD, PGS) to the
-    // full screen. No effect on text subtitles, and the change may not show
-    // until the next subtitle is drawn, which is why this goes through the
-    // script: subStretch reports the resulting state on the OSD. The direct
-    // form "mpv:cycle stretch-image-subs-to-screen" also works, but silently.
-    "KEY_BUTTON_10": "mpv:script-message subStretch",
-
-    // R3 button
-    "KEY_BUTTON_11": "mpv:script-message subReset",
-
-    // PS button
-    "KEY_BUTTON_12": "",
-
-    // Touch pad - never pressed in the logs, index assumed by elimination
-    "KEY_BUTTON_13": "",
-
-    // Left stick (horizontal axis)
+    // Left stick (horizontal axis) UP = LEFT, DOWN = RIGHT
     "KEY_AXIS_0_UP": "left",
     "KEY_AXIS_0_DOWN": "right",
 
@@ -217,31 +51,31 @@
     "KEY_AXIS_1_UP": "up",
     "KEY_AXIS_1_DOWN": "down",
 
-    // Right stick (horizontal axis). Remember _UP is LEFT and _DOWN is RIGHT
-    // on a horizontal axis - the suffix is axis polarity, not screen
-    // direction. Stick left shrinks the subtitles, stick right grows them.
-    // These replaced decrease_audio_delay / increase_audio_delay, which are
-    // now unbound on this controller.
+    // L3 button
+    // Can also bind directly to "mpv:cycle stretch-image-subs-to-screen"
+    "KEY_BUTTON_10": "mpv:script-message subStretch",
+
+    // Right stick (horizontal axis) UP = LEFT, DOWN = RIGHT
     "KEY_AXIS_2_UP": "mpv:script-message subSmall",
     "KEY_AXIS_2_DOWN": "mpv:script-message subBig",
 
-    // L2 (axis) - the analog half of the same trigger as KEY_BUTTON_6.
-    // Only _DOWN was ever observed for this one. Anything bound here runs
-    // in addition to KEY_BUTTON_6, not instead of it.
-    "KEY_AXIS_3_UP": "",
-    "KEY_AXIS_3_DOWN": "",
-
-    // R2 (axis) - the analog half of the same trigger as KEY_BUTTON_7.
-    // This one emitted _UP, then _DOWN, then _UP again on a single pull as
-    // the trigger sprang back, so a binding here can fire more than once.
-    "KEY_AXIS_4_UP": "",
-    "KEY_AXIS_4_DOWN": "",
-
     // Right stick (vertical axis)
     "KEY_AXIS_5_UP": "mpv:script-message subUp",
-    "KEY_AXIS_5_DOWN": "mpv:script-message subDown"
+    "KEY_AXIS_5_DOWN": "mpv:script-message subDown",
 
-    // The Mute button is not exposed by the driver (14 buttons, indices 0-13)
-    // and produced no log event at all, so it cannot be mapped.
+    // R3 button
+    "KEY_BUTTON_11": "mpv:script-message subReset",
+
+    // Create/Share button
+    "KEY_BUTTON_8": ["info", "debug"],
+
+    // Options button
+    "KEY_BUTTON_9": "play_pause",
+
+    // Home button
+    "KEY_BUTTON_12": "",
+
+    // Touch pad
+    "KEY_BUTTON_13": ""
   }
 }
