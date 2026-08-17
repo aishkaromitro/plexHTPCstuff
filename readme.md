@@ -19,7 +19,6 @@ To override a built-in map, keep the "name" field the same as the built-in
 one. Maps are matched by "name", so a file with a new name is loaded as an
 additional map rather than replacing anything.
 
-Inputs can be mapped to functions e.g.
-"KEY_AXIS_0_UP": "mpv:script-message screenshot_no_subs",
-"KEY_AXIS_0_DOWN": "mpv:script-message qc_screenshot",
-"KEY_AXIS_1_UP": "mpv:script-message screenshot",
+Inputs can be mapped to mpv commands or functions defined in the scripts folder e.g.
+"KEY_BUTTON_10": "mpv:cycle stretch-image-subs-to-screen",
+"KEY_BUTTON_10": "mpv:script-message subStretch",
